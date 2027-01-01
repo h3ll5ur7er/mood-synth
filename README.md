@@ -6,8 +6,8 @@ finger. It never repeats and never runs out.
 
 ![The studio on a 4K screen](docs/wall.jpg)
 
-|                                                             |                                                        |                                             |
-| ----------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------- |
+|                                                             |                                                        |                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------- |
 | ![The mood field on a phone](public/screenshots/narrow.jpg) | ![Genres as a shelf of records](docs/phone-genres.jpg) | ![The eight big knobs](docs/phone-shape.jpg) |
 
 ## What it does
