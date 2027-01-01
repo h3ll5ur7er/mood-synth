@@ -1,0 +1,315 @@
+@import '@fontsource-variable/anybody/standard.css';
+@import '@fontsource-variable/instrument-sans/standard.css';
+
+/* Registered, so a change of mood can fade the whole interface from one palette to the next. */
+@property --bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #06262b;
+}
+@property --panel {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0b3b42;
+}
+@property --raised {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #124d55;
+}
+@property --well {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #041c20;
+}
+@property --line {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #2a656d;
+}
+@property --ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fbf3df;
+}
+@property --soft {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #b5cfcf;
+}
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ff6b4a;
+}
+@property --on-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #33110a;
+}
+@property --lit {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffd35c;
+}
+@property --on-lit {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #33280a;
+}
+@property --cap {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f3ead5;
+}
+@property --cap-ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #1c2a2c;
+}
+
+:root {
+  color-scheme: dark;
+  --display: 'Anybody Variable', 'Arial Narrow', system-ui, sans-serif;
+  --body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --radius: 0.5rem;
+  --edge: color-mix(in oklab, var(--well) 72%, black);
+  --key: 0 0.16rem 0 var(--edge);
+  --inset: inset 0 0.09rem 0.2rem color-mix(in oklab, var(--edge) 70%, transparent);
+  --hairline: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  font-size: 16px;
+  transition:
+    --bg 0.7s,
+    --panel 0.7s,
+    --raised 0.7s,
+    --well 0.7s,
+    --line 0.7s,
+    --ink 0.7s,
+    --soft 0.7s,
+    --accent 0.7s,
+    --on-accent 0.7s,
+    --lit 0.7s,
+    --on-lit 0.7s,
+    --cap 0.7s,
+    --cap-ink 0.7s;
+}
+:root[data-appearance='light'] {
+  color-scheme: light;
+  --edge: color-mix(in oklab, var(--line) 82%, black);
+}
+
+/* The first colours appear at once. Only later changes fade. */
+:root:not([data-ready]) {
+  transition: none;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 1rem/1.4 var(--body);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+svg {
+  display: block;
+  flex: none;
+}
+:focus-visible {
+  outline: 0.16rem solid var(--lit);
+  outline-offset: 0.14rem;
+  border-radius: var(--radius);
+}
+::selection {
+  background: var(--lit);
+  color: var(--on-lit);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Keys: every button in the app is one of these. */
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.85rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.15;
+  text-align: center;
+  box-shadow: var(--key);
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s,
+    background-color 0.15s;
+}
+.key:active:not(:disabled) {
+  transform: translateY(0.11rem);
+  box-shadow: 0 0.05rem 0 var(--edge);
+}
+.key:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.key[aria-pressed='true'],
+.key[aria-checked='true'],
+.key[aria-current='true'] {
+  background: var(--lit);
+  color: var(--on-lit);
+}
+.key.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.key.quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--soft);
+}
+.key.quiet:active:not(:disabled) {
+  transform: none;
+}
+.key.icon {
+  padding: 0;
+  width: 2.5rem;
+}
+@media (hover: hover) {
+  .key:hover:not(:disabled, [aria-pressed='true'], [aria-checked='true'], .primary) {
+    background: color-mix(in oklab, var(--raised) 84%, var(--ink));
+  }
+  .key.primary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--accent) 88%, white);
+  }
+  .key.quiet:hover:not(:disabled) {
+    color: var(--ink);
+  }
+}
+@media (pointer: coarse) {
+  .key {
+    min-height: 2.75rem;
+  }
+  .key.icon {
+    width: 2.75rem;
+  }
+}
+
+.field {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border: var(--hairline);
+  border-radius: var(--radius);
+  background: var(--well);
+  color: var(--ink);
+  box-shadow: var(--inset);
+}
+select.field {
+  appearance: none;
+  padding-right: 2rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--soft) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--soft) 50%);
+  background-position:
+    calc(100% - 1.05rem) 54%,
+    calc(100% - 0.75rem) 54%;
+  background-size: 0.32rem 0.32rem;
+  background-repeat: no-repeat;
+}
+select.field option,
+select.field optgroup {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.note {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.numbers {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  :root {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
