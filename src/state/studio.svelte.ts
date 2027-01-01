@@ -136,6 +136,7 @@ class Studio {
   /* Transport ---------------------------------------------------------------------------------- */
 
   async play(): Promise<void> {
+    if (this.playing) this.player.resume();
     if (this.playing || this.loading) return;
     this.loading = true;
     this.error = null;

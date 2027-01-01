@@ -5,6 +5,7 @@ import { STEPS_PER_BAR } from '../core/notation';
 import { createPerformance, performStep, type Performance, type StepEvents } from '../core/perform';
 import type { Session } from '../core/session';
 import { Engine } from './engine';
+import { resolveTempo } from './settings';
 import { SoundBank } from './sound-bank';
 import ClockWorker from './clock.worker?worker';
 
@@ -47,18 +48,19 @@ export class Player {
   #bar = 0;
   #step = 0;
   #nextTime = 0;
+  /** Follows the song that plays, not the session, which can be ahead while sounds are loading. */
+  #stepSeconds: number;
   #jump: number | null = null;
   #latched: { euphoria: number } = { euphoria: 0.5 };
   #generation = 0;
   #queue: PlayedStep[] = [];
-  /** Resolves when the sounds of the newest song are ready. */
-  #ready: Promise<void> = Promise.resolve();
 
   constructor(session: Session, events: PlayerEvents) {
     this.#session = session;
     this.#events = events;
     this.#song = compose(session.seed, session.genre, session.overrides);
     this.#performance = createPerformance(this.#song, session);
+    this.#stepSeconds = 15 / resolveTempo(session);
     document.addEventListener('visibilitychange', () => {
       if (this.#playing) void this.#ctx?.resume();
       this.#tick();
@@ -99,8 +101,7 @@ export class Player {
 
   /** Render sounds before anybody presses play. */
   warmUp(): Promise<void> {
-    this.#ready = Engine.prepare(this.bank, this.#song, this.#session);
-    return this.#ready;
+    return Engine.prepare(this.bank, this.#song, this.#session);
   }
 
   async play(): Promise<void> {
@@ -136,6 +137,11 @@ export class Player {
    */
   #prefetch(): void {
     void this.bank.preparePatches(Object.values(this.#song.genre.patches).flat());
+  }
+
+  /** Wake up after the system silenced us, for example for a phone call. */
+  resume(): void {
+    if (this.#playing) void this.#ctx?.resume();
   }
 
   /** Fade out and hold the position. */
@@ -239,6 +245,7 @@ export class Player {
 
   #apply(): void {
     this.#performance = createPerformance(this.#song, this.#session);
+    this.#stepSeconds = 15 / resolveTempo(this.#session);
     void this.#engine?.configure(this.#session, this.#song);
   }
 
@@ -292,7 +299,7 @@ export class Player {
     // Chords may only change at the bar line, however wildly the puck is dragged.
     const performance = { ...this.#performance, macros: { ...macros, euphoria: this.#latched.euphoria } };
     const events = performStep(performance, this.#bar, this.#step);
-    const stepSeconds = engine.stepSeconds(this.#session);
+    const stepSeconds = this.#stepSeconds;
     engine.play(events, this.#nextTime, stepSeconds);
     this.#queue.push({ ...events, time: this.#nextTime, songBar: this.#bar, song: this.#song, stepSeconds });
     this.#nextTime += stepSeconds;
@@ -309,6 +316,8 @@ export class Player {
       this.#bar = 0;
       if (this.#session.endless) {
         this.#session = this.#events.onSongEnd();
+        // Edits that are still loading belong to the song that just ended.
+        this.#generation++;
         const { seed, genre, overrides } = this.#session;
         const song = compose(seed, genre, overrides);
         // The next song usually shares the genre, so its sounds are mostly there already.

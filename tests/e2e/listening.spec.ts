@@ -123,3 +123,17 @@ test('travels along a journey and falls asleep on time', async ({ app, page }) =
   await moods.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText(/^29:5\d$/)).toBeHidden();
 });
+
+test('pauses when the system pauses it, as with unplugged headphones', async ({ app, page }) => {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      Object.assign(window, { lastPlayed: this });
+      return play.call(this);
+    };
+  });
+  await app.open();
+  await app.play();
+  await page.evaluate(() => (window as unknown as { lastPlayed: HTMLMediaElement }).lastPlayed.pause());
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});

@@ -22,6 +22,7 @@ const KEEP_ALIVE_SECONDS = 10;
 export class BackgroundAudio {
   #element: HTMLAudioElement | null = null;
   #controls: MediaControls;
+  #wanted = false;
 
   constructor(controls: MediaControls) {
     this.#controls = controls;
@@ -39,12 +40,18 @@ export class BackgroundAudio {
     );
     const element = new Audio(URL.createObjectURL(encodeWav([hush], rate)));
     element.loop = true;
+    // The system pauses media when headphones are unplugged or another app takes over. Follow it,
+    // or the music would carry on through the loudspeaker.
+    element.onpause = () => {
+      if (this.#wanted) this.#controls.onPause();
+    };
     return element;
   }
 
   /** Call from within a user gesture. */
   start(): void {
     this.#element ??= this.#create();
+    this.#wanted = true;
     void this.#element.play().catch(() => {
       // Without it the music still plays, only the lock-screen controls are missing.
     });
@@ -67,6 +74,7 @@ export class BackgroundAudio {
   }
 
   stop(): void {
+    this.#wanted = false;
     this.#element?.pause();
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
   }

@@ -39,7 +39,7 @@
     const observer = new ResizeObserver(([entry]) => {
       if (entry) renderer?.resize(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(host);
+    observer.observe(canvas);
     const onMotion = () => (systemCalm = reducedMotion.matches);
     reducedMotion.addEventListener('change', onMotion);
 
@@ -116,7 +116,6 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    container: stage / size;
     background: linear-gradient(var(--sky-top), var(--sky-middle) 60%, var(--sky-low));
   }
   canvas {
@@ -125,7 +124,13 @@
     width: 100%;
     height: 100%;
   }
+  /* The scene centres itself in what the sheet leaves open, with a little left for its round corners. */
+  .sheet canvas {
+    height: calc(100% - var(--sheet-height, 0px) + 1rem);
+  }
+  /* Everything on the picture adapts to this box, which is what an open sheet leaves uncovered. */
   .overlay {
+    container: stage / size;
     --edge: color-mix(in oklab, var(--well) 72%, black);
     color: var(--ink);
     position: absolute;

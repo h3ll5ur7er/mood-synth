@@ -16,7 +16,7 @@ const SHOTS = [
   },
   { path: 'docs/tablet.jpg', width: 820, height: 1180, mood: 'golden-hour', panels: [] },
   { path: 'docs/phone-genres.jpg', width: 390, height: 844, mood: 'desert-rave', panels: ['Genres'] },
-  { path: 'docs/phone-beat.jpg', width: 390, height: 844, mood: 'pixel-holiday', panels: ['Shape'] },
+  { path: 'docs/phone-shape.jpg', width: 390, height: 844, mood: 'pixel-holiday', panels: ['Shape'] },
 ];
 
 await mkdir('public/screenshots', { recursive: true });

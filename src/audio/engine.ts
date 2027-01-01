@@ -7,7 +7,7 @@ import type { Session } from '../core/session';
 import { AtmospherePlayer } from './atmosphere-player';
 import { Mixer } from './mixer';
 import { filterNode, gainNode } from './nodes';
-import { brightnessOctaves, mixerState, pumpDepth, resolveTempo } from './settings';
+import { brightnessOctaves, mixerState, pumpDepth } from './settings';
 import type { SoundBank } from './sound-bank';
 import { VoiceFactory } from './voices';
 
@@ -181,9 +181,5 @@ export class Engine {
 
   stopAtmospheres(): void {
     this.#atmospheres.stop();
-  }
-
-  stepSeconds(session: Session): number {
-    return 15 / resolveTempo(session);
   }
 }

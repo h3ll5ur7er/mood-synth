@@ -135,7 +135,7 @@
   }
 </script>
 
-<div class={['frame', { hidden: height > 0 && height < layout.rem * 3 }]}>
+<div class={['frame', { hidden: height < layout.rem * 3 }]}>
   <span class="axis top" aria-hidden="true">wild</span>
   <span class="axis bottom" aria-hidden="true">calm</span>
   <span class="axis left" aria-hidden="true">dark</span>
