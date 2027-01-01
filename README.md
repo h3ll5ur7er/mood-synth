@@ -47,9 +47,9 @@ npm run dev        # http://localhost:5173
 ## Deploy it
 
 1. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. This is needed once.
-2. Push to the default branch.
+2. Push to `main`.
 
-The workflow lints, type-checks, tests and builds every push. On the default branch it then publishes
+The workflow lints, type-checks, tests and builds every push. On `main` it then publishes
 the very build that was tested. The build uses relative paths, so it also works on a custom domain or
 in any folder of a static host.
 

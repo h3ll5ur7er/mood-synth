@@ -13,7 +13,7 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # A newer push replaces a running check, but never a running deployment.
-  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   static:
@@ -82,8 +82,8 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: [static, e2e]
-    # The default branch is what the world sees, whatever its name is.
-    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    # The github-pages environment only accepts this branch.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
