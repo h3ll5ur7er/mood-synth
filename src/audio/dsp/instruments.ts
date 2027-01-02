@@ -1,4 +1,11 @@
-import type { EnsembleSpec, ModalSpec, SampleSpec, SpectrumId, StringSpec } from '../../catalog/samples';
+import type {
+  EnsembleSpec,
+  FmSpec,
+  ModalSpec,
+  SampleSpec,
+  SpectrumId,
+  StringSpec,
+} from '../../catalog/samples';
 import { midiToHz } from '../../core/math';
 import { createRng } from '../../core/rng';
 import {
@@ -172,6 +179,23 @@ function renderString(spec: StringSpec, midi: number, sampleRate: number): Chann
   return fadeEdges(normalizePeak([data], 0.8), sampleRate, 0.0006, 0.08);
 }
 
+function renderFm(spec: FmSpec, midi: number, sampleRate: number): Channels {
+  const data = seconds(spec.seconds, sampleRate);
+  const frequency = midiToHz(midi);
+  const turn = (2 * Math.PI * frequency) / sampleRate;
+  const decay = spec.decay * (midiToHz(60) / frequency) ** 0.35;
+  for (const [ratio, depth, depthDecay, rest, level] of spec.pairs) {
+    if (frequency * (1 + ratio) > (sampleRate * 0.46) / MAX_REPITCH) continue;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sampleRate;
+      const bend = depth * (rest + (1 - rest) * Math.exp(-t / depthDecay));
+      (data[i] as number) +=
+        level * Math.exp(-t / decay) * Math.sin(turn * i + bend * Math.sin(turn * ratio * i));
+    }
+  }
+  return fadeEdges(normalizePeak([data], 0.8), sampleRate, 0.001, 0.08);
+}
+
 export function renderInstrument(spec: SampleSpec, midi: number, sampleRate: number): Channels {
   switch (spec.kind) {
     case 'ensemble':
@@ -180,5 +204,7 @@ export function renderInstrument(spec: SampleSpec, midi: number, sampleRate: num
       return renderModal(spec, midi, sampleRate);
     case 'string':
       return renderString(spec, midi, sampleRate);
+    case 'fm':
+      return renderFm(spec, midi, sampleRate);
   }
 }

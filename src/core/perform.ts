@@ -96,7 +96,16 @@ interface StepContext extends Performance {
   loose: (salt: number) => number;
 }
 
-export function performStep(performance: Performance, songBar: number, step: number): StepEvents {
+/**
+ * `resume` marks the first step after starting somewhere in the middle. Pads that should already be
+ * sounding then join in.
+ */
+export function performStep(
+  performance: Performance,
+  songBar: number,
+  step: number,
+  resume = false,
+): StepEvents {
   const { song, macros, swing } = performance;
   const position = locate(song.sections, songBar);
   const { section, bar } = position;
@@ -141,7 +150,7 @@ export function performStep(performance: Performance, songBar: number, step: num
   playTransitions(context);
   playBass(context);
   playChords(context);
-  playPad(context);
+  playPad(context, resume);
   playArp(context);
   playLead(context);
   out.kick = out.drums.some((hit) => hit.voice === 'kick');
@@ -432,12 +441,13 @@ function emitChordTone(
   }
 }
 
-function playPad(c: StepContext): void {
+function playPad(c: StepContext, resume: boolean): void {
   const level = levelOf(c, 'pad');
   const { song, step, position } = c;
-  if (level <= 0 || step !== 0 || position.bar % song.barsPerChord !== 0) return;
-  const bars = Math.min(song.barsPerChord, position.section.bars - position.bar);
-  const length = bars * STEPS_PER_BAR * 0.98;
+  const barOfChord = position.bar % song.barsPerChord;
+  if (level <= 0 || (!resume && (step !== 0 || barOfChord !== 0))) return;
+  const bars = Math.min(song.barsPerChord - barOfChord, position.section.bars - position.bar);
+  const length = (bars * STEPS_PER_BAR - step) * 0.98;
   const notes = c.harmony.voicings[c.chord] as readonly number[];
   for (const midi of notes) emit(c, 'pad', { midi, length, velocity: level * 0.9 });
   // Without a bass the pad carries the root, otherwise the chord would hang in the air.

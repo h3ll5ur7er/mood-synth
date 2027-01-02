@@ -36,9 +36,26 @@ export function shaperNode(
   return node;
 }
 
-/** Glide to a value. Automation already in the past or planned for later stays untouched. */
+/**
+ * Filter that is cheap enough to have one per note. Its parameters move once per block of 128
+ * samples. The default recomputes the coefficients for every sample, which costs twice as much as
+ * all the rest of a voice and sounds the same.
+ */
+export function voiceFilter(
+  ctx: BaseAudioContext,
+  type: BiquadFilterType,
+  frequency: number,
+  q = 0.7,
+): BiquadFilterNode {
+  const node = filterNode(ctx, type, frequency, q);
+  for (const param of [node.frequency, node.detune, node.Q]) param.automationRate = 'k-rate';
+  return node;
+}
+
+/** Glide to a value, or jump there when nothing has been played yet. */
 export function glideTo(param: AudioParam, value: number, time: number, tau = 0.03): void {
-  param.setTargetAtTime(value, time, tau);
+  if (time <= 0) param.value = value;
+  else param.setTargetAtTime(value, time, tau);
 }
 
 /** An oscillator that runs for as long as the graph lives. */

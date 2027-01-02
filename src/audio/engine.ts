@@ -1,6 +1,12 @@
 import { KITS, type KitId } from '../catalog/kits';
 import { CHIP_PATCH, PATCHES, type Patch, type PatchId } from '../catalog/patches';
-import { channelOfVoice, MELODIC_CHANNELS, type DrumVoice, type MelodicChannel } from '../core/channels';
+import {
+  channelOfVoice,
+  DRUM_VOICES,
+  MELODIC_CHANNELS,
+  type DrumVoice,
+  type MelodicChannel,
+} from '../core/channels';
 import type { Song } from '../core/compose';
 import type { DrumEvent, NoteEvent, StepEvents, TransitionEvent } from '../core/perform';
 import type { Session } from '../core/session';
@@ -44,12 +50,23 @@ export class Engine {
   #kit: KitId = 'club';
   #lastNotes: Partial<Record<MelodicChannel, { midi: number; end: number }>> = {};
   #openHat: GainNode | null = null;
+  /** One panner per drum, shared by all its hits. */
+  #places: Record<DrumVoice, StereoPannerNode>;
 
-  constructor(ctx: BaseAudioContext, bank: SoundBank) {
+  /** `epoch` is the moment of the performance at which this context starts counting. */
+  constructor(ctx: BaseAudioContext, bank: SoundBank, epoch = 0) {
     this.#ctx = ctx;
     this.#bank = bank;
     this.mixer = new Mixer(ctx, bank);
-    this.#voices = new VoiceFactory(ctx, bank);
+    this.#voices = new VoiceFactory(ctx, bank, epoch);
+    this.#places = Object.fromEntries(
+      DRUM_VOICES.map((voice) => {
+        const place = ctx.createStereoPanner();
+        place.pan.value = DRUM_PLACES[voice][1];
+        place.connect(this.mixer.strips[channelOfVoice(voice)].input);
+        return [voice, place];
+      }),
+    ) as Record<DrumVoice, StereoPannerNode>;
     this.#atmospheres = new AtmospherePlayer(ctx, bank, this.mixer.strips.atmos.input);
   }
 
@@ -64,13 +81,19 @@ export class Engine {
     ]);
   }
 
-  /** Apply mixer, effects and atmosphere. Cheap enough to call on every knob movement. */
-  configure(session: Session, song: Song): Promise<unknown> {
+  /**
+   * Apply mixer, effects and atmosphere. Cheap enough to call on every knob movement. Large rooms take
+   * a third of all computing time, so slow devices can limit them.
+   */
+  configure(session: Session, song: Song, largestRoom = 1): Promise<unknown> {
     this.#session = session;
     this.#kit = song.kit;
     const state = mixerState(session);
     this.mixer.set(state, this.#ctx.currentTime);
-    return Promise.all([this.mixer.setRoom(state.reverbSize), this.#atmospheres.set(session.atmosphere)]);
+    return Promise.all([
+      this.mixer.setRoom(Math.min(state.reverbSize, largestRoom)),
+      this.#atmospheres.set(session.atmosphere),
+    ]);
   }
 
   play(events: StepEvents, time: number, stepSeconds: number): void {
@@ -117,12 +140,8 @@ export class Engine {
     const semitones = hit.pitch + (tuned ? hit.root - TUNED_KICK_ROOT : 0);
     source.playbackRate.value = 2 ** (semitones / 12);
 
-    const [level, pan] = DRUM_PLACES[hit.voice];
-    const amp = ctx.createGain();
-    amp.gain.setValueAtTime(level * hit.velocity ** 1.15, start);
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = hit.voice === 'tom' ? -hit.pitch * 0.06 : pan;
-    source.connect(amp).connect(panner).connect(this.mixer.strips[channelOfVoice(hit.voice)].input);
+    const amp = gainNode(ctx, DRUM_PLACES[hit.voice][0] * hit.velocity ** 1.15);
+    source.connect(amp).connect(this.#places[hit.voice]);
 
     // A closed hat chokes the open one, because it is the same pair of cymbals.
     if (hit.voice === 'hat') this.#openHat?.gain.setTargetAtTime(0, start, 0.012);

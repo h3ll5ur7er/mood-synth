@@ -70,8 +70,13 @@ export function mixerState(session: Session): MixerState {
     };
   };
 
+  const volume = master.volume ** 1.6;
+  const strips = Object.fromEntries(CHANNELS.map((id) => [id, strip(id)])) as MixerState['strips'];
+  // The atmosphere bypasses the master section, so it gets the volume here.
+  strips.atmos.level *= volume;
+
   return {
-    strips: Object.fromEntries(CHANNELS.map((id) => [id, strip(id)])) as MixerState['strips'],
+    strips,
     crush: clamp01(fx.crush + retroCrush),
     chorus: clamp01(fx.chorus * lerp(1, 0.4, macros.retro)),
     wow: clamp01(fx.wow * (0.6 + macros.warmth * 0.8)),
@@ -85,6 +90,6 @@ export function mixerState(session: Session): MixerState {
     low: master.low * 9 + (macros.warmth - 0.35) * 3,
     mid: master.mid * 8,
     high: master.high * 9 + (macros.brightness - 0.5) * 7 - (macros.warmth - 0.35) * 2.5,
-    volume: master.volume ** 1.6 * dbToGain(GENRE_TRIM[session.genre] ?? 0),
+    volume: volume * dbToGain(GENRE_TRIM[session.genre] ?? 0),
   };
 }

@@ -18,6 +18,7 @@ import { createSeed, pick } from '../core/rng';
 import { sanitizeSession } from '../core/sanitize';
 import {
   createSession,
+  followUp,
   LOCKED_OVERRIDES,
   neutralMix,
   neutralShape,
@@ -107,7 +108,7 @@ class Studio {
   #lastEdit = { kind: '', at: 0 };
   #dragStart: { macros: Macros; session: Session } | null = null;
 
-  readonly player = new Player(this.session, { onSongEnd: () => this.#continueWithNewSong() });
+  readonly player = new Player(this.session, { onNewSong: (seed) => this.#continueWith(seed) });
   #background = new BackgroundAudio({
     onPlay: () => void this.play(),
     onPause: () => this.stop(),
@@ -357,7 +358,7 @@ class Studio {
 
   #loadOwnMood(mood: OwnMood): void {
     const { locks, master } = this.session;
-    const overrides = { ...this.#withoutRolls(mood.session.overrides), ...this.#lockedOverrides() };
+    const overrides = { ...followUp(mood.session, '').overrides, ...this.#lockedOverrides() };
     this.#startTrack({ ...mood.session, overrides, locks, master, mood: mood.id, seed: createSeed() });
   }
 
@@ -442,12 +443,6 @@ class Studio {
 
   /* Tracks -------------------------------------------------------------------------------------- */
 
-  /** What belongs to one track only and must not leak into the next. */
-  #withoutRolls(overrides: Overrides): Overrides {
-    const { rolls: _, ...rest } = overrides;
-    return rest;
-  }
-
   #startTrack(change: Partial<Session>): void {
     this.#trail = [...this.#trail, this.session].slice(-TRAIL_LIMIT);
     this.#edit('track', change);
@@ -460,11 +455,7 @@ class Studio {
 
   /** Same settings, new composition. */
   newTrack(): void {
-    this.#startTrack({
-      seed: createSeed(),
-      overrides: this.#withoutRolls(this.session.overrides),
-      mood: this.session.mood,
-    });
+    this.#startTrack(followUp(this.session, createSeed()));
   }
 
   previousTrack(): void {
@@ -478,13 +469,10 @@ class Studio {
     this.#startTrack({ ...session });
   }
 
-  #continueWithNewSong(): Session {
+  /** The player has moved on to a song of its own. */
+  #continueWith(seed: string): Session {
     this.#trail = [...this.#trail, this.session].slice(-TRAIL_LIMIT);
-    this.session = {
-      ...this.session,
-      seed: createSeed(),
-      overrides: this.#withoutRolls(this.session.overrides),
-    };
+    this.session = followUp(this.session, seed);
     this.#persist();
     queueMicrotask(() => this.#describe());
     return this.session;

@@ -120,6 +120,12 @@ export interface Session {
   endless: boolean;
 }
 
+/** The session for another song with the same settings. Re-rolls belong to one song only. */
+export function followUp(session: Session, seed: string): Session {
+  const { rolls: _, ...overrides } = session.overrides;
+  return { ...session, seed, overrides };
+}
+
 export const NEUTRAL_LEVEL = 0.7;
 
 export const neutralMix = (): ChannelMix => ({ level: NEUTRAL_LEVEL, pan: 0, mute: false, solo: false });

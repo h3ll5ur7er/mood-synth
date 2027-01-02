@@ -1,6 +1,6 @@
 {
   "name": "mood-synth",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "A generative music instrument for the browser: many genres, many moods, everything adjustable.",
   "private": true,
   "type": "module",

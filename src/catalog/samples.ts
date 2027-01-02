@@ -47,7 +47,21 @@ export interface StringSpec {
   roots: readonly number[];
 }
 
-export type SampleSpec = EnsembleSpec | ModalSpec | StringSpec;
+/**
+ * Electric pianos: sines bent by other sines. Live FM is among the most expensive things a browser can
+ * synthesise, and a keyboard player uses ten fingers, so these are rendered once.
+ */
+export interface FmSpec {
+  kind: 'fm';
+  /** [modulator ratio, depth, depth decay in seconds, depth that stays, level] */
+  pairs: readonly (readonly [number, number, number, number, number])[];
+  /** Time constant of the natural decay at middle C, in seconds. */
+  decay: number;
+  seconds: number;
+  roots: readonly number[];
+}
+
+export type SampleSpec = EnsembleSpec | ModalSpec | StringSpec | FmSpec;
 
 const WIDE = [33, 45, 57, 69, 81] as const;
 const MID = [45, 57, 69, 81] as const;
@@ -88,6 +102,26 @@ export const SAMPLES = {
     strikeTone: 700,
     damping: 0.5,
     seconds: 3.6,
+    roots: [36, 48, 60, 72, 84],
+  },
+  tines: {
+    kind: 'fm',
+    pairs: [
+      [1, 1.1, 0.5, 0.13, 0.62],
+      [14, 0.5, 0.07, 0, 0.12],
+    ],
+    decay: 1.9,
+    seconds: 3.6,
+    roots: [36, 48, 60, 72, 84],
+  },
+  reeds: {
+    kind: 'fm',
+    pairs: [
+      [2, 1.5, 0.3, 0.45, 0.5],
+      [3, 0.4, 0.2, 0.1, 0.16],
+    ],
+    decay: 1.4,
+    seconds: 3,
     roots: [36, 48, 60, 72, 84],
   },
   marimba: {

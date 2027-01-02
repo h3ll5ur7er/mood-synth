@@ -12,6 +12,7 @@ import { renderSession } from '../../src/audio/render';
 import { SoundBank } from '../../src/audio/sound-bank';
 import { VoiceFactory } from '../../src/audio/voices';
 import { encodeWav } from '../../src/audio/wav';
+import { measureHandover } from './background';
 
 const RATE = 48_000;
 const bank = new SoundBank(1);
@@ -178,7 +179,7 @@ async function measureStems(genre: GenreId, seed = 'CALIBR'): Promise<Record<str
   const merger = ctx.createChannelMerger(CHANNELS_MEASURED.length * 2);
   CHANNELS_MEASURED.forEach((id, i) => {
     const split = ctx.createChannelSplitter(2);
-    engine.mixer.strips[id].meter.connect(split);
+    engine.mixer.strips[id].openMeter().connect(split);
     split.connect(merger, 0, i * 2);
     split.connect(merger, 1, i * 2 + 1);
   });
@@ -202,6 +203,42 @@ async function measureStems(genre: GenreId, seed = 'CALIBR'): Promise<Record<str
   );
 }
 
+/** Share of one core, in percent, that it takes to synthesise a drop the way the live player does. */
+async function measureLoad(genre: GenreId, seed = 'LOAD01'): Promise<{ load: number; instruments: string }> {
+  const session = createSession({ seed, genre });
+  Object.assign(session.macros, { energy: 0.7, complexity: 0.5 });
+  const song = compose(seed, genre);
+  const performance_ = createPerformance(song, session);
+  await Engine.prepare(bank, song, session);
+  const from = song.sections.find((s) => s.kind === 'drop')?.start ?? 0;
+  const stepSeconds = 15 / GENRES[genre].bpm;
+  const seconds = 5;
+  let best = Infinity;
+  for (let pass = 0; pass < 2; pass++) {
+    const ctx = new OfflineAudioContext(2, seconds * RATE, RATE);
+    const engine = new Engine(ctx, bank);
+    await engine.configure(session, song);
+    let step = 0;
+    const plan = (until: number): void => {
+      for (; step * stepSeconds < Math.min(until, seconds); step++) {
+        const events = performStep(performance_, from + Math.floor(step / 16), step % 16);
+        engine.play(events, 0.05 + step * stepSeconds, stepSeconds);
+      }
+    };
+    plan(0.3);
+    for (let time = 0.1; time < seconds; time += 0.1) {
+      void ctx.suspend(time).then(() => {
+        plan(time + 0.2);
+        void ctx.resume();
+      });
+    }
+    const begin = performance.now();
+    await ctx.startRendering();
+    best = Math.min(best, (performance.now() - begin) / seconds / 10);
+  }
+  return { load: best, instruments: Object.values(song.instruments).join(', ') };
+}
+
 async function wavOf(genre: GenreId, options?: GenreOptions): Promise<string> {
   const buffer = await renderGenre(genre, options);
   const blob = encodeWav([buffer.getChannelData(0), buffer.getChannelData(1)], RATE);
@@ -222,6 +259,8 @@ const lab = {
   measurePatch,
   measureGenre,
   measureStems,
+  measureLoad,
+  measureHandover,
   wavOf,
 };
 export type Lab = typeof lab;

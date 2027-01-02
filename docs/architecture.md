@@ -50,15 +50,37 @@ is read once per bar, so chords never change in the middle of one.
   measures them after ITU-R BS.1770 and writes the corrections to `catalog/loudness.ts`.
   `node tools/stems.mjs` prints the balance inside each genre.
 
-## Timing and the background
+## Timing
 
-A worker ticks every 25 ms. The player plans the next 160 ms with sample accuracy, or 2.5 s while the
-page is hidden. Each planned step is also queued with the time at which it becomes audible, including
-the latency of the device. The picture takes steps from that queue, so light and sound agree even
-over Bluetooth.
+A worker ticks every 25 ms. The player plans the next 160 ms with sample accuracy. Each planned step is
+also queued with the time at which it becomes audible, including the latency of the device. The
+picture takes steps from that queue, so light and sound agree even over Bluetooth.
+
+## In the background
+
+A locked phone moves the page to cores that are about five times slower, and wakes it rarely. Live
+synthesis would stutter there. But nobody turns knobs on a locked phone, so the music does not have
+to be live:
+
+```text
+page visible ──► engine synthesises live ──────────────► speakers
+                      │ crossfade on a beat, both ways
+page hidden ───► renderPassage() ──► tape (30 s ahead) ─► speakers      engine sleeps
+```
+
+- `core/playhead.ts` knows which bar follows which, including repeats and the next song. Live playback
+  and the recorder both use it, so they always play the same notes at the same time. That is what
+  makes the crossfades inaudible. `node tools/background.mjs` measures it.
+- `audio/tape.ts` plays the recordings. A recording overlaps the next one by its reverb tail.
+- Phones keep a standby recording while the page is visible and the controls are untouched, so locking
+  the screen finds the tape ready.
+- Devices that render slower than twice real time get recordings with a lower sample rate and a smaller
+  room. Should the tape still run dry, live playback steps in until the next recording is done.
 
 Browsers only grant lock-screen controls and background playback to media elements. A nearly silent
 audio element plays along to claim them (`audio/background.ts`).
+
+Keep an eye on the cost of a voice: `node tools/load.mjs` prints what every genre needs of one core.
 
 ## Picture
 

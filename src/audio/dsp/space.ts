@@ -1,8 +1,12 @@
 import { lerp } from '../../core/math';
 import { noiseSource, seconds, type Channels } from './primitives';
 
-/** Length of the reverb tail for a room size between 0 and 1. */
-export const reverbSeconds = (size: number): number => lerp(0.5, 7, size ** 1.5);
+/**
+ * Length of the reverb tail for a room size between 0 and 1. Convolution costs time in proportion,
+ * and beyond four seconds phones start to struggle while the ear hardly notices.
+ */
+export const reverbSeconds = (size: number): number => lerp(0.4, 3.6, size ** 1.4);
+export const LONGEST_REVERB = reverbSeconds(1);
 
 /**
  * Impulse response of a room that does not exist: a few early reflections, then diffuse noise whose
@@ -21,7 +25,7 @@ export function renderImpulse(size: number, sampleRate: number): Channels {
       const time = i / sampleRate;
       const openness = lerp(0.82, 0.1, Math.sqrt(t));
       low += openness * (noise() - low);
-      const value = low * Math.exp(-5.6 * t) * (1 - t) * Math.min(1, time / attack);
+      const value = low * Math.exp(-4.4 * t) * (1 - t) * Math.min(1, time / attack);
       data[i] = value;
       energy += value * value;
     }

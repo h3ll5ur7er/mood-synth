@@ -2,52 +2,88 @@ import { CHANNELS, type ChannelId } from '../core/channels';
 import { filterNode, gainNode, glideTo, lowOscillator, shaperCurve, shaperNode } from './nodes';
 import type { SoundBank } from './sound-bank';
 
-/** One channel of the desk: drive, fader, pan, and sends after the fader. */
-class Strip {
-  readonly input: GainNode;
-  readonly meter: AnalyserNode;
-  #clean: GainNode;
-  #push: GainNode;
-  #dirty: GainNode;
-  #fader: GainNode;
-  #pan: StereoPannerNode;
-  #reverb: GainNode;
-  #delay: GainNode;
+/** A parallel path that joins the graph the first time it is turned up. Unused effects cost nothing. */
+class SidePath {
+  #from: AudioNode;
+  #entry: AudioNode;
+  #level: GainNode;
+  #open = false;
 
-  constructor(ctx: BaseAudioContext, bus: AudioNode, reverb: AudioNode, delay: AudioNode) {
-    this.input = gainNode(ctx, 1);
-    this.#clean = gainNode(ctx, 1);
-    this.#push = gainNode(ctx, 1);
-    this.#dirty = gainNode(ctx, 0);
-    this.#fader = gainNode(ctx, 0);
-    this.#pan = ctx.createStereoPanner();
-    this.#reverb = gainNode(ctx, 0);
-    this.#delay = gainNode(ctx, 0);
-    this.meter = ctx.createAnalyser();
-    this.meter.fftSize = 512;
-    const shaper = shaperNode(
-      ctx,
-      shaperCurve((x) => Math.tanh(x * 3)),
-    );
-    this.input.connect(this.#clean).connect(this.#fader);
-    this.input.connect(this.#push).connect(shaper).connect(this.#dirty).connect(this.#fader);
-    this.#fader.connect(this.#pan).connect(bus);
-    this.#pan.connect(this.#reverb).connect(reverb);
-    this.#pan.connect(this.#delay).connect(delay);
-    this.#pan.connect(this.meter);
+  /** `entry` is where the path begins, `level` the gain that controls it. Often they are the same. */
+  constructor(from: AudioNode, level: GainNode, entry: AudioNode = level) {
+    this.#from = from;
+    this.#entry = entry;
+    this.#level = level;
+    level.gain.value = 0;
   }
 
-  set(state: StripState, time: number): void {
-    glideTo(this.#fader.gain, state.level, time);
-    glideTo(this.#pan.pan, state.pan, time);
-    glideTo(this.#reverb.gain, state.reverb, time);
-    glideTo(this.#delay.gain, state.delay, time);
-    glideTo(this.#clean.gain, 1 - state.drive, time);
-    glideTo(this.#push.gain, 1 + state.drive * 7, time);
-    glideTo(this.#dirty.gain, state.drive * 0.55, time);
+  set(level: number, time: number): void {
+    if (level > 0.0005 && !this.#open) {
+      this.#from.connect(this.#entry);
+      this.#open = true;
+    }
+    if (this.#open) glideTo(this.#level.gain, level, time);
   }
 }
 
+/** One channel of the desk: drive, fader, pan, and sends after the fader. */
+class Strip {
+  readonly input: GainNode;
+  #ctx: BaseAudioContext;
+  #clean: GainNode;
+  #push: GainNode;
+  #dirty: SidePath;
+  #pan: StereoPannerNode;
+  #reverb: SidePath;
+  #delay: SidePath;
+  #meter: AnalyserNode | null = null;
+
+  constructor(ctx: BaseAudioContext, bus: AudioNode, reverb: AudioNode, delay: AudioNode) {
+    this.#ctx = ctx;
+    this.input = gainNode(ctx, 1);
+    this.#clean = gainNode(ctx, 0);
+    this.#pan = ctx.createStereoPanner();
+    this.input.connect(this.#clean).connect(this.#pan).connect(bus);
+
+    this.#push = gainNode(ctx, 1);
+    const dirty = gainNode(ctx, 0);
+    this.#push.connect(shaperNode(ctx, DRIVE_CURVE)).connect(dirty).connect(this.#pan);
+    this.#dirty = new SidePath(this.input, dirty, this.#push);
+
+    const reverbSend = gainNode(ctx, 0);
+    reverbSend.connect(reverb);
+    this.#reverb = new SidePath(this.#pan, reverbSend);
+    const delaySend = gainNode(ctx, 0);
+    delaySend.connect(delay);
+    this.#delay = new SidePath(this.#pan, delaySend);
+  }
+
+  set(state: StripState, time: number): void {
+    glideTo(this.#clean.gain, state.level * (1 - state.drive), time);
+    glideTo(this.#pan.pan, state.pan, time);
+    glideTo(this.#push.gain, 1 + state.drive * 7, time);
+    this.#dirty.set(state.level * state.drive * 0.55, time);
+    this.#reverb.set(state.reverb, time);
+    this.#delay.set(state.delay, time);
+  }
+
+  /** Meters keep the graph busy, so they only exist while somebody looks at them. */
+  openMeter(): AnalyserNode {
+    if (!this.#meter) {
+      this.#meter = this.#ctx.createAnalyser();
+      this.#meter.fftSize = 512;
+      this.#pan.connect(this.#meter);
+    }
+    return this.#meter;
+  }
+
+  closeMeter(): void {
+    if (this.#meter) this.#pan.disconnect(this.#meter);
+    this.#meter = null;
+  }
+}
+
+const DRIVE_CURVE = shaperCurve((x) => Math.tanh(x * 3));
 const ROOM_DELAY_MS = 220;
 
 export interface StripState {
@@ -83,14 +119,20 @@ export interface MixerState {
  *
  *   drums, perc ─────────────────────────────────────────────┐
  *   bass ───────── filter ──────────────────────── pump ─────┤
- *   chords … lead ─ filter ─ crush ─ chorus ─ wow ─ width ─ pump ─┼─ EQ ─ drive ─ glue ─ volume ─ limiter ─ out
- *   reverb, echo returns ───────────────────────── pump ─────┤
- *   atmosphere ──────────────────────────────────────────────┘
+ *   chords … lead ─ filter ─ crush ─ chorus ─ wow ─ width ─ pump ─┼─ EQ ─ drive ─ glue ─ volume ─ limiter ─ live ─┐
+ *   reverb, echo returns ───────────────────────── pump ─────┘                                              │
+ *   atmosphere ─────────────────────────────────────────────────────────────────────────────────────────────┼─ out
+ *   tape ───────────────────────────────────────────────────────────────────────────────────────────────────┘
+ *
+ * While music comes from the tape (see `tape.ts`), `live` is unplugged and everything to the left of
+ * it stops computing.
  */
 export class Mixer {
   readonly strips: Record<ChannelId, Strip>;
   readonly analyser: AnalyserNode;
   readonly output: GainNode;
+  /** Everything that is synthesised right now, as opposed to played from tape. */
+  readonly live: GainNode;
   /** Input for risers and impacts. */
   readonly effects: GainNode;
 
@@ -100,8 +142,8 @@ export class Mixer {
   #bassFilter: BiquadFilterNode;
   #pump: GainNode;
   #crushDry: GainNode;
-  #crushWet: GainNode;
-  #chorusWet: GainNode;
+  #crush: SidePath;
+  #chorus: SidePath;
   #wowDepth: GainNode;
   #flutterDepth: GainNode;
   #direct: GainNode[];
@@ -119,8 +161,11 @@ export class Mixer {
   #high: BiquadFilterNode;
   #driveDry: GainNode;
   #drivePush: GainNode;
-  #driveWet: GainNode;
+  #drive: SidePath;
   #volume: GainNode;
+  #asleep = false;
+  /** Settings that arrived while the desk was unplugged. */
+  #missed: MixerState | null = null;
 
   constructor(ctx: BaseAudioContext, bank: SoundBank) {
     this.#ctx = ctx;
@@ -131,10 +176,10 @@ export class Mixer {
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 2048;
     this.analyser.smoothingTimeConstant = 0.72;
+    this.live = gainNode(ctx, 1);
     const ceiling = shaperNode(
       ctx,
       shaperCurve((x) => Math.tanh(x * 1.25) / Math.tanh(1.25)),
-      '2x',
     );
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -5;
@@ -154,7 +199,8 @@ export class Mixer {
     this.#high = filterNode(ctx, 'highshelf', 5200);
     this.#driveDry = gainNode(ctx, 1);
     this.#drivePush = gainNode(ctx, 1);
-    this.#driveWet = gainNode(ctx, 0);
+    const driveWet = gainNode(ctx, 0);
+    this.#drive = new SidePath(this.#high, driveWet, this.#drivePush);
     const tape = shaperNode(
       ctx,
       shaperCurve((x) => Math.tanh(x * 2.2 + 0.12) - Math.tanh(0.12)),
@@ -163,8 +209,14 @@ export class Mixer {
     const unDc = filterNode(ctx, 'highpass', 24, 0.5);
     this.#low.connect(this.#mid).connect(this.#high);
     this.#high.connect(this.#driveDry).connect(unDc);
-    this.#high.connect(this.#drivePush).connect(tape).connect(this.#driveWet).connect(unDc);
-    unDc.connect(glue).connect(this.#volume).connect(limiter).connect(ceiling).connect(this.output);
+    this.#drivePush.connect(tape).connect(driveWet).connect(unDc);
+    unDc
+      .connect(glue)
+      .connect(this.#volume)
+      .connect(limiter)
+      .connect(ceiling)
+      .connect(this.live)
+      .connect(this.output);
     this.output.connect(this.analyser);
     this.output.connect(ctx.destination);
     const master = this.#low;
@@ -177,7 +229,7 @@ export class Mixer {
     this.#bassFilter = filterNode(ctx, 'lowpass', 18000, 0.6);
     this.#bassFilter.connect(this.#pump);
     this.#crushDry = gainNode(ctx, 1);
-    this.#crushWet = gainNode(ctx, 0);
+    const crushWet = gainNode(ctx, 0);
     const afterCrush = gainNode(ctx, 1);
     const steps = 9;
     const crusher = shaperNode(
@@ -185,7 +237,8 @@ export class Mixer {
       shaperCurve((x) => Math.round(x * steps) / steps, 4097),
     );
     this.#musicFilter.connect(this.#crushDry).connect(afterCrush);
-    this.#musicFilter.connect(crusher).connect(this.#crushWet).connect(afterCrush);
+    crusher.connect(crushWet).connect(afterCrush);
+    this.#crush = new SidePath(this.#musicFilter, crushWet, crusher);
 
     const wow = ctx.createDelay(0.1);
     wow.delayTime.value = 0.012;
@@ -195,7 +248,9 @@ export class Mixer {
     lowOscillator(ctx, 6.3).connect(this.#flutterDepth).connect(wow.delayTime);
 
     afterCrush.connect(wow);
-    this.#chorusWet = gainNode(ctx, 0);
+    const chorusIn = gainNode(ctx, 1);
+    const chorusWet = gainNode(ctx, 0);
+    this.#chorus = new SidePath(afterCrush, chorusWet, chorusIn);
     const merger = ctx.createChannelMerger(2);
     for (const [side, rate, base] of [
       [0, 0.61, 0.016],
@@ -204,10 +259,10 @@ export class Mixer {
       const delay = ctx.createDelay(0.1);
       delay.delayTime.value = base;
       lowOscillator(ctx, rate).connect(gainNode(ctx, 0.0032)).connect(delay.delayTime);
-      afterCrush.connect(delay);
+      chorusIn.connect(delay);
       delay.connect(merger, 0, side);
     }
-    merger.connect(this.#chorusWet).connect(wow);
+    merger.connect(chorusWet).connect(wow);
 
     // Width as a mid/side matrix.
     const splitter = ctx.createChannelSplitter(2);
@@ -257,7 +312,8 @@ export class Mixer {
       pad: this.#musicFilter,
       arp: this.#musicFilter,
       lead: this.#musicFilter,
-      atmos: master,
+      // Rain does not need a compressor, and it goes on while the desk is unplugged.
+      atmos: this.output,
     };
     this.strips = Object.fromEntries(
       CHANNELS.map((id) => [id, new Strip(ctx, busOf[id], this.#reverbSend, delayInput)]),
@@ -268,10 +324,15 @@ export class Mixer {
   }
 
   set(state: MixerState, time: number): void {
-    for (const id of CHANNELS) this.strips[id].set(state.strips[id], time);
-    glideTo(this.#crushWet.gain, state.crush * 0.8, time);
+    this.strips.atmos.set(state.strips.atmos, time);
+    if (this.#asleep) {
+      this.#missed = state;
+      return;
+    }
+    for (const id of CHANNELS) if (id !== 'atmos') this.strips[id].set(state.strips[id], time);
+    this.#crush.set(state.crush * 0.8, time);
     glideTo(this.#crushDry.gain, 1 - state.crush * 0.8, time);
-    glideTo(this.#chorusWet.gain, state.chorus * 0.7, time);
+    this.#chorus.set(state.chorus * 0.7, time);
     glideTo(this.#wowDepth.gain, state.wow * 0.0026, time);
     glideTo(this.#flutterDepth.gain, state.wow * 0.00012, time);
     for (const node of this.#direct) glideTo(node.gain, (1 + state.width) / 2, time);
@@ -285,8 +346,27 @@ export class Mixer {
     glideTo(this.#high.gain, state.high, time);
     glideTo(this.#driveDry.gain, 1 - state.drive * 0.75, time);
     glideTo(this.#drivePush.gain, 0.6 + state.drive * 1.8, time);
-    glideTo(this.#driveWet.gain, state.drive * 0.62, time);
+    this.#drive.set(state.drive * 0.62, time);
     glideTo(this.#volume.gain, state.volume, time);
+  }
+
+  get asleep(): boolean {
+    return this.#asleep;
+  }
+
+  /** Unplug the synthesised side. The browser skips nodes that lead nowhere. */
+  sleep(): void {
+    if (this.#asleep) return;
+    this.#asleep = true;
+    this.live.disconnect();
+  }
+
+  wake(): void {
+    if (!this.#asleep) return;
+    this.#asleep = false;
+    this.live.connect(this.output);
+    if (this.#missed) this.set(this.#missed, this.#ctx.currentTime);
+    this.#missed = null;
   }
 
   /** Load a room and crossfade into it. */

@@ -4,11 +4,11 @@ import { clamp, dbToGain, midiToHz } from '../core/math';
 import type { ChannelShape } from '../core/session';
 import {
   createWaveTable,
-  filterNode,
   gainNode,
   noiseBuffer,
   shaperCurve,
   shaperNode,
+  voiceFilter,
   type WaveTable,
 } from './nodes';
 import type { SoundBank } from './sound-bank';
@@ -45,17 +45,26 @@ interface PitchedSource {
 
 const CHIP_CYCLE_SECONDS = 1 / 48;
 const SLOW_LFO = 1.2;
+/** Notes end after this many time constants of their release, at about -43 dB. */
+const RELEASE_LENGTH = 5;
 
+/*
+ * A busy bar has sixty notes ringing at once, and every node of every note costs time on the audio
+ * thread, which phones run on slow cores. So voices are built from as few nodes as possible.
+ */
 export class VoiceFactory {
   #ctx: BaseAudioContext;
+  #epoch: number;
   #bank: SoundBank;
   #setWave: WaveTable;
   #noise: AudioBuffer;
   #drive = shaperCurve((x) => Math.tanh(x * 4) * 0.94);
   #live = new Set<Voice>();
 
-  constructor(ctx: BaseAudioContext, bank: SoundBank) {
+  /** `epoch` is the moment of the performance at which this context starts counting. */
+  constructor(ctx: BaseAudioContext, bank: SoundBank, epoch = 0) {
     this.#ctx = ctx;
+    this.#epoch = epoch;
     this.#bank = bank;
     this.#setWave = createWaveTable(ctx);
     this.#noise = noiseBuffer(ctx);
@@ -107,8 +116,13 @@ export class VoiceFactory {
     );
     const release = clamp(patch.amp.release * 2 ** (shape.release * 2.6), 0.008, 4) * 0.7;
     const duration = Math.max(request.duration, attack + 0.01);
-    const level = request.velocity ** 1.25 * dbToGain(PATCH_TRIM[request.patch] ?? 0);
-    const end = start + duration + release * 6;
+    const end = start + duration + release * RELEASE_LENGTH;
+    // A single layer needs no gain of its own, its level goes into the amplifier.
+    const single = patch.layers.length === 1 ? patch.layers[0] : undefined;
+    const level =
+      request.velocity ** 1.25 *
+      dbToGain(PATCH_TRIM[request.patch] ?? 0) *
+      (single && !patch.drive ? single.level : 1);
 
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0, start);
@@ -116,7 +130,7 @@ export class VoiceFactory {
     amp.gain.setTargetAtTime(level * patch.amp.sustain, start + attack, patch.amp.decay);
     amp.gain.setTargetAtTime(0, start + duration, release);
 
-    const filter = filterNode(ctx, 'lowpass', 1000, clamp(patch.filter.q + shape.resonance * 14, 0, 24));
+    const filter = voiceFilter(ctx, 'lowpass', 1000, clamp(patch.filter.q + shape.resonance * 14, 0, 24));
     const limit = (hz: number): number => clamp(hz, 50, ctx.sampleRate * 0.45);
     const cutoff =
       patch.filter.cutoff *
@@ -126,15 +140,15 @@ export class VoiceFactory {
     filter.frequency.setValueAtTime(limit(cutoff * 2 ** patch.filter.env), start);
     if (patch.filter.env) filter.frequency.setTargetAtTime(limit(cutoff), start, patch.filter.decay);
 
-    const mix = gainNode(ctx, 1);
-    const sources = patch.layers.flatMap((layer) => this.#layer(layer, request, frequency, mix));
-    if (sources.length === 0) return;
+    let input: AudioNode = filter;
     if (patch.drive) {
-      mix.gain.value = patch.drive * 0.5;
-      mix.connect(shaperNode(ctx, this.#drive)).connect(filter);
-    } else {
-      mix.connect(filter);
+      input = gainNode(ctx, patch.drive * 0.5);
+      input.connect(shaperNode(ctx, this.#drive)).connect(filter);
     }
+    const sources = patch.layers.flatMap((layer) =>
+      this.#layer(layer, request, frequency, input, single !== undefined && !patch.drive),
+    );
+    if (sources.length === 0) return;
 
     const extras = [
       ...this.#modulate(patch, request, filter, sources, end, amp),
@@ -149,21 +163,25 @@ export class VoiceFactory {
     layer: Patch['layers'][number],
     request: NoteRequest,
     frequency: number,
-    out: GainNode,
+    out: AudioNode,
+    levelDone: boolean,
   ): PitchedSource[] {
     const ctx = this.#ctx;
     const { start, velocity } = request;
     const interval = 2 ** ((layer.semitones ?? 0) / 12);
-    const level = gainNode(ctx, layer.level);
+    const connect = (source: AudioNode): void => {
+      if (levelDone) source.connect(out);
+      else source.connect(gainNode(ctx, layer.level)).connect(out);
+    };
 
     if (layer.type === 'noise') {
       const source = ctx.createBufferSource();
       source.buffer = this.#noise;
       source.loop = true;
-      level.gain.setValueAtTime(layer.level, start);
+      const level = gainNode(ctx, layer.level);
       level.gain.setTargetAtTime(0, start, layer.decay);
       source
-        .connect(filterNode(ctx, 'bandpass', layer.tone, 0.8))
+        .connect(voiceFilter(ctx, 'bandpass', layer.tone, 0.8))
         .connect(level)
         .connect(out);
       return [{ node: source, ratio: () => {}, slide: () => {}, detune: undefined }];
@@ -176,7 +194,8 @@ export class VoiceFactory {
       source.buffer = recording.buffer;
       source.loop = recording.buffer.numberOfChannels === 2;
       const base = (frequency * interval) / midiToHz(recording.root);
-      source.connect(level).connect(out);
+      source.playbackRate.value = base;
+      connect(source);
       return [
         {
           node: source,
@@ -190,6 +209,7 @@ export class VoiceFactory {
 
     const oscillator = ctx.createOscillator();
     const pitch = frequency * interval;
+    oscillator.frequency.value = pitch;
     const own: PitchedSource = {
       node: oscillator,
       ratio: (ratio, time) => oscillator.frequency.setValueAtTime(pitch * ratio, time),
@@ -205,8 +225,9 @@ export class VoiceFactory {
       depth.gain.setValueAtTime(swing, start);
       depth.gain.setTargetAtTime(swing * layer.sustain, start, layer.decay);
       modulator.connect(depth).connect(oscillator.frequency);
-      oscillator.connect(level).connect(out);
+      connect(oscillator);
       const ratioed = pitch * layer.ratio;
+      modulator.frequency.value = ratioed;
       return [
         own,
         {
@@ -219,15 +240,11 @@ export class VoiceFactory {
     }
 
     this.#setWave(oscillator, layer.wave);
+    // Slides and vibrato are slow. Only FM needs the pitch to move with every sample.
+    oscillator.frequency.automationRate = 'k-rate';
+    oscillator.detune.automationRate = 'k-rate';
     if (layer.cents) oscillator.detune.value = layer.cents;
-    oscillator.connect(level);
-    if (layer.pan) {
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = layer.pan;
-      level.connect(panner).connect(out);
-    } else {
-      level.connect(out);
-    }
+    connect(oscillator);
     return [own];
   }
 
@@ -243,8 +260,6 @@ export class VoiceFactory {
       } else if (patch.glide && from !== undefined && from !== request.midi) {
         source.ratio(midiToHz(from) / frequency, start);
         source.slide(1, start + patch.glide);
-      } else {
-        source.ratio(1, start);
       }
     }
   }
@@ -270,7 +285,8 @@ export class VoiceFactory {
     // Slow movement belongs to the song and not to the note, so it is read off the clock.
     if (rate < SLOW_LFO && lfo.target === 'filter') {
       filter.connect(amp);
-      const cents = (time: number): number => lfo.depth * 1200 * Math.sin(2 * Math.PI * rate * time);
+      const cents = (time: number): number =>
+        lfo.depth * 1200 * Math.sin(2 * Math.PI * rate * (time + this.#epoch));
       filter.detune.setValueAtTime(cents(start), start);
       for (let time = start + 0.5; time < end; time += 0.5)
         filter.detune.linearRampToValueAtTime(cents(time), time);

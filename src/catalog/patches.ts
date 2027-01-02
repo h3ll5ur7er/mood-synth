@@ -12,7 +12,6 @@ export interface OscLayer extends LayerBase {
   type: 'osc';
   wave: Wave;
   cents?: number;
-  pan?: number;
 }
 /** Two-operator FM: a sine carrier bent by a sine modulator whose depth decays. */
 export interface FmLayer extends LayerBase {
@@ -107,8 +106,8 @@ const amp = (attack: number, decay: number, sustain: number, release: number): P
   release,
 });
 const detuned = (wave: Wave, level: number, cents: number): OscLayer[] => [
-  osc(wave, level, { cents: -cents, pan: -0.5 }),
-  osc(wave, level, { cents, pan: 0.5 }),
+  osc(wave, level, { cents: -cents }),
+  osc(wave, level, { cents }),
 ];
 
 const BASS: readonly MelodicChannel[] = ['bass'];
@@ -277,17 +276,17 @@ export const PATCHES = {
   'e-piano': {
     name: 'Electric piano',
     roles: KEYS,
-    layers: [fm(1, 1.1, 0.5, 0.62, { sustain: 0.12 }), fm(14, 0.5, 0.07, 0.12, { sustain: 0 })],
+    layers: [sample('tines')],
     filter: filter(3800),
-    amp: amp(0.003, 1.3, 0.3, 0.18),
+    amp: amp(0.003, 2.2, 0.5, 0.18),
     lfo: { target: 'amp', rate: 4.6, depth: 0.14 },
   },
   wurli: {
     name: 'Reed piano',
     roles: KEYS,
-    layers: [fm(2, 1.5, 0.3, 0.5, { sustain: 0.3 }), osc('triangle', 0.16)],
+    layers: [sample('reeds')],
     filter: filter(2400, 1, 0.6, 0.2),
-    amp: amp(0.003, 0.9, 0.34, 0.12),
+    amp: amp(0.003, 1.6, 0.5, 0.12),
     lfo: { target: 'amp', rate: 5.4, depth: 0.2 },
     drive: 0.8,
   },
@@ -360,7 +359,7 @@ export const PATCHES = {
   'future-chord': {
     name: 'Future chord',
     roles: STAB,
-    layers: [sample('wideSaw'), osc('square', 0.06, { semitones: 12 })],
+    layers: [sample('wideSaw')],
     filter: filter(5200, 0.7, 0.4, 0.3),
     amp: amp(0.02, 0.3, 0.85, 0.12),
     lfo: { target: 'amp', rate: 2, synced: true, depth: 0.5 },

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import type { Mixer } from '../../audio/mixer';
   import { CHANNELS, type ChannelId } from '../../core/channels';
   import { DELAY_TIMES, DELAY_TIME_IDS, FX_KNOBS, type FxKnob } from '../../core/fx';
   import { clamp01 } from '../../core/math';
@@ -21,10 +22,11 @@
   /* Meters only run while this panel is open. */
   onMount(() => {
     const samples = new Float32Array(512);
+    let strips: Mixer['strips'] | undefined;
     let request = requestAnimationFrame(read);
     function read(): void {
       request = requestAnimationFrame(read);
-      const strips = studio.player.engine?.mixer.strips;
+      strips = studio.player.engine?.mixer.strips;
       if (!strips || !studio.playing) {
         if (Object.values(levels).some((v) => v > 0))
           levels = { ...levels, ...Object.fromEntries(CHANNELS.map((id) => [id, 0])) };
@@ -32,14 +34,17 @@
       }
       levels = Object.fromEntries(
         CHANNELS.map((id) => {
-          strips[id].meter.getFloatTimeDomainData(samples);
+          strips?.[id].openMeter().getFloatTimeDomainData(samples);
           const peak = samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
           const decibels = 20 * Math.log10(peak + 1e-5);
           return [id, Math.max(clamp01((decibels + 48) / 48), levels[id] * 0.9)];
         }),
       ) as Record<ChannelId, number>;
     }
-    return () => cancelAnimationFrame(request);
+    return () => {
+      cancelAnimationFrame(request);
+      for (const id of CHANNELS) strips?.[id].closeMeter();
+    };
   });
 </script>
 
