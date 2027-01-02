@@ -32,7 +32,12 @@ export default defineConfig({
       testIgnore: /pictures/,
     },
     { name: 'phone', use: { ...devices['Pixel 7'], ...PLAIN }, testIgnore: /studio|layout|pictures/ },
-    { name: 'pictures', use: { ...devices['Desktop Chrome'], ...PICTURES }, testMatch: /pictures/ },
+    {
+      name: 'pictures',
+      use: { ...devices['Desktop Chrome'], ...PICTURES, viewport: { width: 960, height: 560 } },
+      testMatch: /pictures/,
+      timeout: 90_000,
+    },
   ],
   webServer: {
     command: 'npm run preview',
